@@ -1381,6 +1381,33 @@ export function parseGenerationArguments(
   return { now: cutoff };
 }
 
+export function selectEvaluatedContributionsForWindow<
+  T extends Pick<ScoreEvent, "category" | "occurredAt">,
+>(events: readonly T[], windowFrom: Date, windowTo: Date): T[] {
+  const from = parseIsoDate(windowFrom, "evaluationWindowFrom").getTime();
+  const to = parseIsoDate(windowTo, "evaluationWindowTo").getTime();
+  if (from >= to) {
+    throw new RangeError("evaluation window must have positive duration");
+  }
+  return events.filter((event, index) => {
+    if (event.category !== "evaluated-contribution") {
+      throw new TypeError(
+        `evaluatedContributions[${index}] must use the evaluated-contribution category`,
+      );
+    }
+    const occurredAt = Date.parse(event.occurredAt);
+    if (
+      !Number.isFinite(occurredAt) ||
+      new Date(occurredAt).toISOString() !== event.occurredAt
+    ) {
+      throw new TypeError(
+        `evaluatedContributions[${index}].occurredAt must be an exact UTC timestamp`,
+      );
+    }
+    return occurredAt >= from && occurredAt < to;
+  });
+}
+
 function searchRange(from: Date, to: Date): string {
   const inclusiveEnd = new Date(to.getTime() - 1000);
   return `${from.toISOString()}..${inclusiveEnd.toISOString()}`;
@@ -2891,7 +2918,11 @@ export async function generateLeaderboardFromGitHub(
     openPullRequests,
     verificationWindowFrom: verificationWindowFrom.toISOString(),
     verifiedEvidence: evidenceVerification.artifacts,
-    evaluatedContributions: options.evaluatedContributions ?? [],
+    evaluatedContributions: selectEvaluatedContributionsForWindow(
+      options.evaluatedContributions ?? [],
+      windowFrom,
+      now,
+    ),
     verifyRunReceipt: verifyRunReceiptSignature,
   });
   return snapshot;
